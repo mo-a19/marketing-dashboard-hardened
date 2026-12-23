@@ -10,11 +10,13 @@ export default defineConfig({
     trace: 'on-first-retry',
   },
   webServer: {
-    command: 'PORT=3010 HOSTNAME=127.0.0.1 node .next/standalone/server.js',
+    command: 'node .next/standalone/server.js',
     port: 3010,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     env: {
+      PORT: '3010',
+      HOSTNAME: '127.0.0.1',
       AUTH_USER: 'admin_e2e',
       AUTH_PASS: 'super-secure-pass',
       API_KEY: 'e2e-api-key',

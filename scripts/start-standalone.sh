@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-"$ROOT/scripts/prepare-standalone.sh"
+node "$ROOT/scripts/prepare-standalone.mjs"
 
 # Optional 1Password mode:
 # - off: never use op run
