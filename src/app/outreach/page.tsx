@@ -1,5 +1,6 @@
 'use client';
 
+import { reasonOf, sendJson } from '@/lib/send-json';
 import { useEffect, useState, useCallback } from 'react';
 import { DataTable } from '@/components/ui/data-table';
 import { Badge } from '@/components/ui/badge';
@@ -39,29 +40,21 @@ export default function OutreachPage() {
 
   const updateLeadStatus = async (id: string, status: string) => {
     try {
-      await fetch('/api/leads', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status }),
-      });
+      await sendJson('/api/leads', 'PATCH', { id, status });
       toast.success(`Lead status updated to ${status}`);
       load();
-    } catch {
-      toast.error('Failed to update lead status');
+    } catch (error) {
+      toast.error(reasonOf(error, 'Failed to update lead status'));
     }
   };
 
   const updateSequenceStatus = async (id: string, status: string) => {
     try {
-      await fetch('/api/sequences', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status }),
-      });
+      await sendJson('/api/sequences', 'PATCH', { id, status });
       toast.success(status === 'approved' ? 'Email draft approved' : 'Email draft rejected');
       load();
-    } catch {
-      toast.error('Failed to update sequence status');
+    } catch (error) {
+      toast.error(reasonOf(error, 'Failed to update sequence status'));
     }
   };
 

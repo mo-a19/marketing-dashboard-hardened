@@ -1,5 +1,6 @@
 'use client';
 
+import { reasonOf, sendJson } from '@/lib/send-json';
 import { useEffect, useState } from 'react';
 import {
   PenLine, MessageCircle, Mail, Users, AlertTriangle, Info, AlertCircle,
@@ -470,22 +471,14 @@ function ActionItemCard({ item, onAction, canEdit }: { item: ActionItem; onActio
     setActing(action);
     try {
       if (item.type === 'content') {
-        await fetch('/api/content', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: item.id, status: action === 'approve' ? 'ready' : 'rejected' }),
-        });
+        await sendJson('/api/content', 'PATCH', { id: item.id, status: action === 'approve' ? 'ready' : 'rejected' });
       } else {
-        await fetch('/api/sequences', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: item.id, status: action === 'approve' ? 'approved' : 'cancelled' }),
-        });
+        await sendJson('/api/sequences', 'PATCH', { id: item.id, status: action === 'approve' ? 'approved' : 'cancelled' });
       }
       toast.success(action === 'approve' ? 'Approved' : 'Rejected');
       onAction();
-    } catch {
-      toast.error('Failed to update');
+    } catch (error) {
+      toast.error(reasonOf(error, 'Failed to update'));
     }
     setActing(null);
   }

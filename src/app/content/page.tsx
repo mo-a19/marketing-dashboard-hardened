@@ -1,5 +1,6 @@
 'use client';
 
+import { reasonOf, sendJson } from '@/lib/send-json';
 import { useEffect, useState, useCallback } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { DataTable } from '@/components/ui/data-table';
@@ -30,15 +31,11 @@ export default function ContentPage() {
 
   const updateStatus = async (id: string, status: string) => {
     try {
-      await fetch('/api/content', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status }),
-      });
+      await sendJson('/api/content', 'PATCH', { id, status });
       toast.success(status === 'ready' ? 'Content approved' : 'Content rejected');
       load();
-    } catch {
-      toast.error('Failed to update content status');
+    } catch (error) {
+      toast.error(reasonOf(error, 'Failed to update content status'));
     }
   };
 

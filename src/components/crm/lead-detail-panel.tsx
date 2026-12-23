@@ -1,5 +1,6 @@
 'use client';
 
+import { reasonOf } from '@/lib/send-json';
 import { useEffect, useState } from 'react';
 import { Mail, Linkedin, Clock, ChevronLeft, ChevronRight, Check, XCircle, Save, X, Ban, Pause, Play, Trash2, Edit3, Loader2, ChevronDown, ChevronUp, Send, CheckCircle, MessageSquare, Eye, CalendarCheck, Star, CircleDot } from 'lucide-react';
 import { useSmartPoll } from '@/hooks/use-smart-poll';
@@ -114,12 +115,12 @@ export function LeadDetailPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, ...updates }),
       });
-      if (!res.ok) throw new Error('Update failed');
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Update failed');
       showFeedback('success', 'Updated');
       setDetailRefresh(k => k + 1);
       onMutate();
-    } catch {
-      showFeedback('error', 'Failed to update');
+    } catch (error) {
+      showFeedback('error', reasonOf(error, 'Failed to update'));
     } finally {
       setSaving(false);
     }
@@ -154,8 +155,8 @@ export function LeadDetailPanel({
       setEditingProfile(false);
       setDetailRefresh(k => k + 1);
       onMutate();
-    } catch {
-      showFeedback('error', 'Failed to update');
+    } catch (error) {
+      showFeedback('error', reasonOf(error, 'Failed to update'));
     } finally {
       setSaving(false);
     }
@@ -176,8 +177,8 @@ export function LeadDetailPanel({
       showFeedback('success', 'Deleted');
       onClose();
       onMutate();
-    } catch {
-      showFeedback('error', 'Failed to delete');
+    } catch (error) {
+      showFeedback('error', reasonOf(error, 'Failed to delete'));
     } finally {
       setSaving(false);
     }
@@ -192,12 +193,12 @@ export function LeadDetailPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: seqId, type: 'sequence', status }),
       });
-      if (!res.ok) throw new Error('Update failed');
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Update failed');
       showFeedback('success', status === 'approved' ? 'Email approved' : 'Email rejected');
       setDetailRefresh(k => k + 1);
       onMutate();
-    } catch {
-      showFeedback('error', 'Failed to update');
+    } catch (error) {
+      showFeedback('error', reasonOf(error, 'Failed to update'));
     } finally {
       setSaving(false);
     }

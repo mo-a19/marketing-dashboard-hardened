@@ -1,5 +1,6 @@
 'use client';
 
+import { reasonOf, sendJson } from '@/lib/send-json';
 import { useEffect, useMemo, useState } from 'react';
 import { useSmartPoll } from '@/hooks/use-smart-poll';
 import { toast } from '@/components/ui/toast';
@@ -85,15 +86,11 @@ export default function ApprovalsPage() {
   async function updateContent(id: string, status: 'ready' | 'rejected') {
     setActing(id);
     try {
-      await fetch('/api/content', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status }),
-      });
+      await sendJson('/api/content', 'PATCH', { id, status });
       toast.success(status === 'ready' ? 'Content approved' : 'Content rejected');
       refetch();
-    } catch {
-      toast.error('Failed to update content');
+    } catch (error) {
+      toast.error(reasonOf(error, 'Failed to update content'));
     } finally {
       setActing(null);
     }
@@ -102,15 +99,11 @@ export default function ApprovalsPage() {
   async function updateSequence(id: string, status: 'approved' | 'cancelled') {
     setActing(id);
     try {
-      await fetch('/api/sequences', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status }),
-      });
+      await sendJson('/api/sequences', 'PATCH', { id, status });
       toast.success(status === 'approved' ? 'Sequence approved' : 'Sequence rejected');
       refetch();
-    } catch {
-      toast.error('Failed to update sequence');
+    } catch (error) {
+      toast.error(reasonOf(error, 'Failed to update sequence'));
     } finally {
       setActing(null);
     }
@@ -121,16 +114,10 @@ export default function ApprovalsPage() {
     if (!confirm(`Approve all ${content.length} content drafts?`)) return;
     setBulkWorking(true);
     try {
-      await Promise.all(
-        content.map(item =>
-          fetch('/api/content', {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: item.id, status: 'ready' }),
-          }),
-        ),
-      );
-      toast.success('All content drafts approved');
+      const results = await Promise.allSettled(content.map(item => sendJson('/api/content', 'PATCH', { id: item.id, status: 'ready' })));
+      const refused = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+      if (refused.length === 0) toast.success('All content drafts approved');
+      else toast.error(`${results.length - refused.length} approved, ${refused.length} not: ${reasonOf(refused[0].reason, 'refused')}`);
       refetch();
     } catch {
       toast.error('Failed to approve all content');
@@ -144,16 +131,10 @@ export default function ApprovalsPage() {
     if (!confirm(`Approve all ${sequences.length} outreach drafts?`)) return;
     setBulkWorking(true);
     try {
-      await Promise.all(
-        sequences.map(item =>
-          fetch('/api/sequences', {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: item.id, status: 'approved' }),
-          }),
-        ),
-      );
-      toast.success('All outreach drafts approved');
+      const results = await Promise.allSettled(sequences.map(item => sendJson('/api/sequences', 'PATCH', { id: item.id, status: 'approved' })));
+      const refused = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+      if (refused.length === 0) toast.success('All outreach drafts approved');
+      else toast.error(`${results.length - refused.length} approved, ${refused.length} not: ${reasonOf(refused[0].reason, 'refused')}`);
       refetch();
     } catch {
       toast.error('Failed to approve all outreach');

@@ -1,5 +1,7 @@
 'use client';
 
+import { reasonOf, sendJson } from '@/lib/send-json';
+import { toast } from '@/components/ui/toast';
 import { useState, useCallback, useEffect, useRef, DragEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -198,14 +200,10 @@ export default function CrmPage() {
   async function markTaskDone(leadId: string) {
     if (!canEdit) return;
     try {
-      await fetch('/api/crm', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: leadId, next_action_at: null, task_done: true }),
-      });
+      await sendJson('/api/crm', 'PATCH', { id: leadId, next_action_at: null, task_done: true });
       setRefreshKey(k => k + 1);
-    } catch {
-      // ignore
+    } catch (error) {
+      toast.error(reasonOf(error, 'Failed to complete the task'));
     }
   }
 
@@ -416,7 +414,7 @@ export default function CrmPage() {
             <h3 className="section-title">Pipeline</h3>
           </div>
           <div className="panel-body">
-          <div className="flex items-end gap-1 h-20">
+          <div className="flex items-end gap-1 min-h-24">
             {data.funnel.filter(s => s.name !== 'disqualified').map(step => {
               const maxVal = Math.max(...data.funnel.map(s => s.value), 1);
               const height = Math.max((step.value / maxVal) * 100, 8);
@@ -435,7 +433,7 @@ export default function CrmPage() {
                     className={`w-full rounded-t transition-all ${
                       isFiltered ? 'bg-primary' : 'bg-primary/40 group-hover:bg-primary/60'
                     }`}
-                    style={{ height: `${height}%` }}
+                    style={{ height: `${Math.round(height * 0.4)}px` }}
                   />
                   <div className="flex flex-col items-center gap-0.5">
                     <Icon size={12} className={STAGE_COLORS[step.name]} />
@@ -462,7 +460,7 @@ export default function CrmPage() {
             placeholder="Search leads..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3"
+            className="w-full !pl-9 !pr-3"
           />
         </div>
         <select

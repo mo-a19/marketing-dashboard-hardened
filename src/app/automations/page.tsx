@@ -1,5 +1,6 @@
 'use client';
 
+import { reasonOf, sendJson } from '@/lib/send-json';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -7,6 +8,7 @@ import {
   Calendar, Activity, Timer, ThumbsUp, ThumbsDown, Loader2,
 } from 'lucide-react';
 import { useSmartPoll } from '@/hooks/use-smart-poll';
+import { toast } from '@/components/ui/toast';
 import { useDashboard } from '@/store';
 import { timeAgo } from '@/lib/utils';
 import type { ApprovalItem, SkillExecution } from '@/types';
@@ -339,13 +341,14 @@ function ApprovalCardComponent({
   async function handleAction(action: 'approve' | 'reject') {
     if (!canEdit) return;
     setActing(action);
-    await fetch('/api/automations/approve', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: item.id, type: item.type, action }),
-    });
-    onAction();
-    setActing(null);
+    try {
+      await sendJson('/api/automations/approve', 'POST', { id: item.id, type: item.type, action });
+      onAction();
+    } catch (error) {
+      toast.error(reasonOf(error, 'Failed to update'));
+    } finally {
+      setActing(null);
+    }
   }
 
   return (
