@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createUser, deleteUser, listUsers, requireAdmin, resetUserPassword, updateUserRole } from '@/lib/auth';
+import { createUser, deleteUser, getSessionToken, listUsers, requireAdmin, resetUserPassword, updateUserRole } from '@/lib/auth';
 import { getDb } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -10,16 +10,6 @@ function normalizeRole(value: unknown): Role | null {
   if (value === 'operator') return 'editor';
   if (value === 'admin' || value === 'editor' || value === 'viewer') return value;
   return null;
-}
-
-function ensureAnotherAdminExists(excludingUserId: number) {
-  const db = getDb();
-  const row = db
-    .prepare("SELECT COUNT(*) as c FROM users WHERE role = 'admin' AND id != ?")
-    .get(excludingUserId) as { c: number };
-  if ((row?.c ?? 0) <= 0) {
-    throw new Error('Cannot remove the last admin');
-  }
 }
 
 export async function GET(request: Request) {
@@ -66,17 +56,22 @@ export async function PATCH(request: Request) {
     const body = (await request.json()) as { id?: number; role?: string; password?: string };
     if (!body.id) return NextResponse.json({ error: 'id required' }, { status: 400 });
 
+    if (!getDb().prepare('SELECT 1 FROM users WHERE id = ?').get(body.id)) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+    // Check everything first, so a bad password does not leave a half-done change.
+    if (body.password && (typeof body.password !== 'string' || body.password.length < 10)) {
+      return NextResponse.json({ error: 'Password must be at least 10 characters' }, { status: 400 });
+    }
+
     if (body.role) {
       const normalizedRole = normalizeRole(body.role);
       if (!normalizedRole) return NextResponse.json({ error: 'Invalid role' }, { status: 400 });
-      if (admin.id === body.id && normalizedRole !== 'admin') {
-        ensureAnotherAdminExists(admin.id);
-      }
       updateUserRole(body.id, normalizedRole);
     }
 
     if (body.password) {
-      resetUserPassword(body.id, body.password);
+      resetUserPassword(body.id, body.password, admin.id === body.id ? getSessionToken(request) : null);
     }
 
     return NextResponse.json({ ok: true });
@@ -92,18 +87,10 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const admin = requireAdmin(request);
+    requireAdmin(request);
     const body = (await request.json()) as { id?: number };
     if (!body.id) return NextResponse.json({ error: 'id required' }, { status: 400 });
-    if (admin.id === body.id) {
-      ensureAnotherAdminExists(admin.id);
-    }
-    const db = getDb();
-    const row = db.prepare('SELECT role FROM users WHERE id = ?').get(body.id) as { role?: string } | undefined;
-    if (!row) return NextResponse.json({ error: 'User not found' }, { status: 404 });
-    if (row.role === 'admin') {
-      ensureAnotherAdminExists(body.id);
-    }
+    if (!getDb().prepare('SELECT 1 FROM users WHERE id = ?').get(body.id)) return NextResponse.json({ error: 'User not found' }, { status: 404 });
     deleteUser(body.id);
     return NextResponse.json({ ok: true });
   } catch (err) {

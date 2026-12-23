@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'crypto';
 import { getDb } from './db';
 
 const SALT_LENGTH = 16;
@@ -82,6 +82,27 @@ function verifyPassword(password: string, stored: string): boolean {
   return timingSafeEqual(derived, storedBuf);
 }
 
+const UNKNOWN_USER_HASH = `${'0'.repeat(SALT_LENGTH * 2)}:${'0'.repeat(KEY_LENGTH * 2)}`;
+
+/** Compares without showing through timing how much of the key was right. */
+export function isConfiguredApiKey(value: string | null): boolean {
+  const configured = getConfiguredApiKey();
+  if (!value || !configured) return false;
+  const digest = (text: string) => createHash('sha256').update(text).digest();
+  return timingSafeEqual(digest(value), digest(configured));
+}
+
+/** The session cookie's value, or null. A damaged cookie counts as no cookie. */
+export function getSessionToken(request: Request): string | null {
+  const match = (request.headers.get('cookie') || '').match(/(?:^|;\s*)hermes-session=([^;]*)/);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]) || null;
+  } catch {
+    return null;
+  }
+}
+
 export function ensureAuthTables(): void {
   const db = getDb();
   db.exec(`
@@ -156,7 +177,9 @@ export function seedAdmin(): void {
 export function authenticate(username: string, password: string): User | null {
   const db = getDb();
   const row = db.prepare('SELECT * FROM users WHERE username = ?').get(username.trim().toLowerCase()) as UserRecord | undefined;
-  if (!row || !verifyPassword(password, row.password_hash)) return null;
+  // Do the same work for an unknown name, so the response time does not show which names exist.
+  const passwordOk = verifyPassword(password, row?.password_hash ?? UNKNOWN_USER_HASH);
+  if (!row || !passwordOk) return null;
   return {
     id: row.id,
     username: row.username,
@@ -253,8 +276,7 @@ function ensureGoogleAllowed(email: string): void {
   const allowedEmails = parseAllowedList(process.env.GOOGLE_AUTH_ALLOWED_EMAILS);
   const allowedDomains = parseAllowedList(process.env.GOOGLE_AUTH_ALLOWED_DOMAINS);
 
-  if (allowedEmails.length === 0 && allowedDomains.length === 0) return;
-
+  // With no list set, nobody is let in automatically: an admin approves each request.
   if (allowedEmails.includes(normalizedEmail)) return;
 
   const at = normalizedEmail.lastIndexOf('@');
@@ -404,7 +426,8 @@ export function reviewGoogleLoginRequest(email: string, action: 'approve' | 'den
           updated_at = CURRENT_TIMESTAMP,
           reviewed_at = CURRENT_TIMESTAMP`,
       ).run(normalizedEmail, approvedRole);
-      db.prepare('UPDATE users SET role = ? WHERE email = ?').run(approvedRole, normalizedEmail);
+      const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail) as { id: number } | undefined;
+      if (existing) updateUserRole(existing.id, approvedRole);
     })();
     return;
   }
@@ -420,6 +443,18 @@ export function reviewGoogleLoginRequest(email: string, action: 'approve' | 'den
       updated_at = CURRENT_TIMESTAMP,
       reviewed_at = CURRENT_TIMESTAMP`,
   ).run(normalizedEmail, normalizeRoleValue(role, 'viewer'));
+  // Someone who is already signed in with Google must lose access now, not in seven days.
+  db.prepare(
+    "DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = ? AND auth_provider = 'google')",
+  ).run(normalizedEmail);
+}
+
+/** Throws when this user is the only admin, so nobody can lock everyone out. */
+export function assertAnotherAdmin(userId: number): void {
+  const db = getDb();
+  const isAdmin = db.prepare("SELECT 1 FROM users WHERE id = ? AND role = 'admin'").get(userId);
+  const another = db.prepare("SELECT 1 FROM users WHERE role = 'admin' AND id != ?").get(userId);
+  if (isAdmin && !another) throw new Error('Cannot remove the last admin');
 }
 
 export function updateUserRole(userId: number, role: UserRoleInput): void {
@@ -428,18 +463,25 @@ export function updateUserRole(userId: number, role: UserRoleInput): void {
   }
   const normalizedRole = normalizeRoleInput(role);
   const db = getDb();
+  if (normalizedRole !== 'admin') assertAnotherAdmin(userId);
   db.prepare('UPDATE users SET role = ? WHERE id = ?').run(normalizedRole, userId);
 }
 
-export function resetUserPassword(userId: number, password: string): void {
+/** Also signs the user out everywhere, except in the session given in keepToken. */
+export function resetUserPassword(userId: number, password: string, keepToken: string | null = null): void {
   if (!password || password.length < 10) {
     throw new Error('Password must be at least 10 characters');
   }
   const db = getDb();
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(password), userId);
+  const hash = hashPassword(password);
+  db.transaction(() => {
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, userId);
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND token IS NOT ?').run(userId, keepToken);
+  })();
 }
 
 export function deleteUser(userId: number): void {
+  assertAnotherAdmin(userId);
   const db = getDb();
   db.transaction(() => {
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
@@ -448,17 +490,13 @@ export function deleteUser(userId: number): void {
 }
 
 export function getUserFromRequest(request: Request): User | null {
-  const cookie = request.headers.get('cookie') || '';
-  const match = cookie.match(/(?:^|;\s*)hermes-session=([^;]*)/);
-  const token = match ? decodeURIComponent(match[1]) : null;
+  const token = getSessionToken(request);
   if (token) {
     const user = validateSession(token);
     if (user) return user;
   }
 
-  const apiKey = request.headers.get('x-api-key');
-  const configuredApiKey = getConfiguredApiKey();
-  if (apiKey && configuredApiKey && apiKey === configuredApiKey) {
+  if (isConfiguredApiKey(request.headers.get('x-api-key'))) {
     return { id: 0, username: 'api', role: 'admin', created_at: '' };
   }
 

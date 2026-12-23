@@ -1,33 +1,19 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { isHostAllowed } from '@/lib/host-lock';
 
 const SESSION_COOKIE = 'hermes-session';
 
-function isHostAllowedByLock(hostName: string): boolean {
-  const mode = (process.env.HERMES_HOST_LOCK || 'local').trim().toLowerCase();
-  if (mode === 'off' || mode === 'disabled' || mode === 'false' || mode === '0') {
-    return true;
+function originOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
   }
-
-  if (mode === 'local') {
-    const isLocalhost = hostName === 'localhost' || hostName === '127.0.0.1';
-    const isTailscale = hostName.startsWith('100.') || hostName.endsWith('.ts.net');
-    return isLocalhost || isTailscale;
-  }
-
-  // allowlist mode (comma-separated hostnames)
-  const allowed = mode
-    .split(',')
-    .map((v) => v.trim().toLowerCase())
-    .filter(Boolean);
-  if (allowed.length === 0) return false;
-  return allowed.includes(hostName.toLowerCase());
 }
 
 export function proxy(request: NextRequest) {
-  const host = request.headers.get('host') || '';
-  const hostName = host.split(':')[0];
-  if (!isHostAllowedByLock(hostName)) {
+  if (!isHostAllowed(request.headers.get('host') || '')) {
     return new NextResponse('Forbidden', { status: 403 });
   }
 
@@ -47,7 +33,7 @@ export function proxy(request: NextRequest) {
     const origin = request.headers.get('origin');
     const referer = request.headers.get('referer');
     const originOk = origin ? origin === allowedOrigin : true;
-    const refererOk = referer ? referer.startsWith(allowedOrigin) : true;
+    const refererOk = referer ? originOf(referer) === allowedOrigin : true;
     if (!originOk || !refererOk || (!origin && !referer)) {
       return new NextResponse('Forbidden', { status: 403 });
     }

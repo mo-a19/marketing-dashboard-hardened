@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { authenticate, createSession, destroySession, seedAdmin } from '@/lib/auth';
+import { authenticate, createSession, destroySession, getSessionToken, seedAdmin } from '@/lib/auth';
+import { clearLoginFailures, loginWaitSeconds, recordLoginFailure } from '@/lib/login-limiter';
 
 const SESSION_COOKIE = 'hermes-session';
 const SESSION_MAX_AGE = 7 * 24 * 60 * 60;
@@ -30,20 +31,29 @@ export async function POST(request: Request) {
     );
   }
 
-  const { username, password } = await request.json();
-  if (!username || !password) {
+  const { username, password } = (await request.json().catch(() => null) ?? {}) as { username?: unknown; password?: unknown };
+  if (typeof username !== 'string' || typeof password !== 'string' || !username || !password || password.length > 1024) {
     return NextResponse.json({ error: 'Username and password required' }, { status: 400 });
+  }
+
+  const wait = loginWaitSeconds(request, username);
+  if (wait > 0) {
+    return NextResponse.json(
+      { error: 'Too many failed logins. Try again later.' },
+      { status: 429, headers: { 'Retry-After': String(wait) } },
+    );
   }
 
   const user = authenticate(username, password);
   if (!user) {
+    recordLoginFailure(request, username);
     return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
   }
 
+  clearLoginFailures(request, username);
+
   // Invalidate any previously presented session token to reduce session fixation risk.
-  const cookie = request.headers.get('cookie') || '';
-  const existingMatch = cookie.match(/(?:^|;\s*)hermes-session=([^;]*)/);
-  const existingToken = existingMatch ? decodeURIComponent(existingMatch[1]) : null;
+  const existingToken = getSessionToken(request);
   if (existingToken) {
     destroySession(existingToken);
   }

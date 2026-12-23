@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createSession, destroySession, recordGoogleLoginAttempt, upsertGoogleUser } from '@/lib/auth';
+import { createSession, destroySession, getSessionToken, recordGoogleLoginAttempt, upsertGoogleUser } from '@/lib/auth';
 
 const STATE_COOKIE = 'hermes-google-state';
 const SESSION_COOKIE = 'hermes-session';
@@ -56,7 +56,7 @@ function parseStateCookie(request: Request): { state: string; from: string } | n
   const [state, encodedFrom] = value.split(':');
   if (!state) return null;
   const from = encodedFrom ? decodeURIComponent(encodedFrom) : '/';
-  return { state, from: from.startsWith('/') ? from : '/' };
+  return { state, from: /^\/(?![/\\])/.test(from) ? from : '/' };
 }
 
 async function exchangeCodeForToken(code: string) {
@@ -145,9 +145,7 @@ export async function GET(request: Request) {
     }
 
     // Invalidate existing session token if present.
-    const cookie = request.headers.get('cookie') || '';
-    const existingMatch = cookie.match(/(?:^|;\s*)hermes-session=([^;]*)/);
-    const existingToken = existingMatch ? decodeURIComponent(existingMatch[1]) : null;
+    const existingToken = getSessionToken(request);
     if (existingToken) destroySession(existingToken);
 
     const token = createSession(user.id);

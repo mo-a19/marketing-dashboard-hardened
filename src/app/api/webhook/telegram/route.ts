@@ -1,19 +1,17 @@
 import { NextResponse } from 'next/server';
 import { createNotification } from '@/lib/queries';
 import { getDb } from '@/lib/db';
-import { getConfiguredApiKey } from '@/lib/auth';
+import { getConfiguredApiKey, isConfiguredApiKey } from '@/lib/auth';
 
 const VALID_TYPES = ['daily_report', 'alert', 'lead_reply', 'bounce_spike', 'experiment_result', 'custom'];
 const VALID_SEVERITIES = ['info', 'warning', 'error'];
 
 export async function POST(request: Request) {
   // Auth: require API key
-  const configuredApiKey = getConfiguredApiKey();
-  if (!configuredApiKey) {
+  if (!getConfiguredApiKey()) {
     return NextResponse.json({ error: 'API_KEY not configured' }, { status: 500 });
   }
-  const apiKey = request.headers.get('x-api-key');
-  if (!apiKey || apiKey !== configuredApiKey) {
+  if (!isConfiguredApiKey(request.headers.get('x-api-key'))) {
     return NextResponse.json({ error: 'Invalid API key' }, { status: 401 });
   }
 

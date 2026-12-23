@@ -41,7 +41,7 @@ export async function PATCH(request: Request) {
     const msg = (err as Error).message;
     if (msg === 'unauthorized') return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     if (msg === 'forbidden') return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
-    if (msg.includes('Email')) return NextResponse.json({ error: msg }, { status: 400 });
+    if (msg.includes('Email') || msg.includes('last admin')) return NextResponse.json({ error: msg }, { status: 400 });
     return NextResponse.json({ error: 'Failed to update login request' }, { status: 500 });
   }
 }
