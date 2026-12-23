@@ -8,7 +8,9 @@ import { allowWorkspaceWrite, getInstance, resolveOpenClawPaths } from '@/lib/in
 import {
   getAgentWorkspaceRoot,
   isAllowedWorkspaceWritePath,
+  isHiddenWorkspacePath,
   resolveWorkspacePath,
+  staysInsideRoot,
   WORKSPACE_MAX_FILE_BYTES,
 } from '@/lib/agent-workspace';
 
@@ -40,19 +42,6 @@ function getInstanceIdFromRequest(req: NextRequest): string | null {
   }
 }
 
-function shouldHide(relPosix: string): boolean {
-  const segments = relPosix.split('/').filter(Boolean);
-  if (segments.some((s) => s.startsWith('.'))) return true;
-  if (segments.some((s) => s.toLowerCase() === 'node_modules')) return true;
-  if (segments.some((s) => s.toLowerCase() === 'credentials')) return true;
-  if (segments.some((s) => s.toLowerCase() === 'state')) return true;
-  if (segments.some((s) => s.toLowerCase() === 'logs')) return true;
-  if (segments.some((s) => s.toLowerCase() === 'sessions')) return true;
-  if (segments.some((s) => s.toLowerCase() === 'sandboxes')) return true;
-  if (segments.some((s) => s.toLowerCase() === 'sandbox')) return true;
-  return false;
-}
-
 async function listDir(root: string, relDir: string, depth: number, maxEntries: number): Promise<Entry[]> {
   const absDir = relDir ? resolveWorkspacePath(root, relDir) : root;
   if (!absDir) return [];
@@ -74,14 +63,15 @@ async function listDir(root: string, relDir: string, depth: number, maxEntries: 
       const abs = path.join(cur.abs, name);
       let st: import('node:fs').Stats | null = null;
       try {
-        st = await fs.stat(abs);
+        // lstat: a link could lead out of the workspace, so links are left out.
+        st = await fs.lstat(abs);
       } catch {
         continue;
       }
 
       const rel = cur.rel ? `${cur.rel.replace(/\/+$/, '')}/${name}` : name;
       const relPosix = rel.split(path.sep).join('/');
-      if (shouldHide(relPosix)) continue;
+      if (isHiddenWorkspacePath(relPosix)) continue;
 
       if (st.isDirectory()) {
         out.push({ path: relPosix, type: 'dir', mtimeMs: st.mtimeMs });
@@ -177,6 +167,14 @@ async function assertDirExists(abs: string): Promise<void> {
   if (!st || !st.isDirectory()) throw new Error('Root not found');
 }
 
+function failed(error: unknown): NextResponse {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message === 'Root not found' || message === 'Unknown root') {
+    return NextResponse.json({ error: 'This workspace folder does not exist' }, { status: 404 });
+  }
+  return NextResponse.json({ error: message }, { status: 500 });
+}
+
 export async function GET(req: NextRequest) {
   const auth = requireApiUser(req as unknown as Request);
   if (auth) return auth;
@@ -194,7 +192,7 @@ export async function GET(req: NextRequest) {
     }
 
     const abs = resolveWorkspacePath(root.abs, rel);
-    if (!abs) return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
+    if (!abs || isHiddenWorkspacePath(rel) || !staysInsideRoot(root.abs, abs)) return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
 
     const st = await fs.stat(abs).catch(() => null);
     if (!st) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -214,7 +212,7 @@ export async function GET(req: NextRequest) {
     const content = await fs.readFile(abs, 'utf-8');
     return NextResponse.json({ rootId: root.id, rootLabel: root.label, kind: root.kind, writable: root.writable, path: rel, size: st.size, mtimeMs: st.mtimeMs, content });
   } catch (error) {
-    return NextResponse.json({ error: String(error) }, { status: 500 });
+    return failed(error);
   }
 }
 
@@ -246,7 +244,7 @@ export async function POST(req: NextRequest) {
     }
 
     const abs = resolveWorkspacePath(root.abs, rel);
-    if (!abs) return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
+    if (!abs || !staysInsideRoot(root.abs, abs)) return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
 
     await fs.mkdir(path.dirname(abs), { recursive: true });
     await fs.writeFile(abs, content, 'utf-8');
@@ -260,7 +258,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true });
   } catch (error) {
-    return NextResponse.json({ error: String(error) }, { status: 500 });
+    return failed(error);
   }
 }
 
@@ -292,7 +290,7 @@ export async function PUT(req: NextRequest) {
     }
 
     const abs = resolveWorkspacePath(root.abs, rel);
-    if (!abs) return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
+    if (!abs || !staysInsideRoot(root.abs, abs)) return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
 
     const st = await fs.stat(abs).catch(() => null);
     if (!st || !st.isFile()) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -311,7 +309,7 @@ export async function PUT(req: NextRequest) {
 
     return NextResponse.json({ ok: true });
   } catch (error) {
-    return NextResponse.json({ error: String(error) }, { status: 500 });
+    return failed(error);
   }
 }
 
@@ -338,7 +336,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     const abs = resolveWorkspacePath(root.abs, rel);
-    if (!abs) return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
+    if (!abs || !staysInsideRoot(root.abs, abs)) return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
 
     const st = await fs.stat(abs).catch(() => null);
     if (!st || !st.isFile()) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -354,6 +352,6 @@ export async function DELETE(req: NextRequest) {
 
     return NextResponse.json({ ok: true });
   } catch (error) {
-    return NextResponse.json({ error: String(error) }, { status: 500 });
+    return failed(error);
   }
 }

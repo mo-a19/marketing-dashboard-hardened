@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireApiEditor, requireApiUser } from '@/lib/api-auth';
+import { requireApiCapability, requireApiUser } from '@/lib/api-auth';
 import { requireUser } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
+import { roleHasCapability, type Role } from '@/lib/rbac';
 import { allowCronWrite, getInstance, resolveOpenClawPaths } from '@/lib/instances';
 import {
   deleteCronJob,
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
     const instance = getInstance(getInstanceId(req));
     const { cronDir } = resolveOpenClawPaths(instance);
     const jobsFile = await readCronJobsFile(cronDir);
-    const canWrite = allowCronWrite() && (actor.role === 'admin' || actor.role === 'editor');
+    const canWrite = allowCronWrite() && roleHasCapability(actor.role as Role, 'manage_system');
     return NextResponse.json({ instance: instance.id, jobs: jobsFile.jobs, can_write: canWrite });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireApiEditor(req as unknown as Request);
+  const auth = requireApiCapability(req as unknown as Request, 'manage_system');
   if (auth) return auth;
   if (!allowCronWrite()) {
     return NextResponse.json({ error: 'Cron writes are disabled (set HERMES_ALLOW_CRON_WRITE=true)' }, { status: 403 });
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const auth = requireApiEditor(req as unknown as Request);
+  const auth = requireApiCapability(req as unknown as Request, 'manage_system');
   if (auth) return auth;
   if (!allowCronWrite()) {
     return NextResponse.json({ error: 'Cron writes are disabled (set HERMES_ALLOW_CRON_WRITE=true)' }, { status: 403 });
@@ -119,7 +120,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const auth = requireApiEditor(req as unknown as Request);
+  const auth = requireApiCapability(req as unknown as Request, 'manage_system');
   if (auth) return auth;
   if (!allowCronWrite()) {
     return NextResponse.json({ error: 'Cron writes are disabled (set HERMES_ALLOW_CRON_WRITE=true)' }, { status: 403 });

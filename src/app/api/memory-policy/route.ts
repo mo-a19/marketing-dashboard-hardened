@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
-import { requireApiUser } from '@/lib/api-auth';
+import { requireApiCapability, requireApiUser } from '@/lib/api-auth';
 import { requireUser } from '@/lib/auth';
 import { allowPolicyWrite, getInstance, resolveOpenClawPaths } from '@/lib/instances';
 
@@ -23,6 +23,12 @@ const DEFAULT_POLICY: MemoryPolicy = {
   default_ttl_days: 90,
 };
 
+/** Text or null would become NaN and be saved as null. */
+function numberOr(value: unknown, fallback: number): number {
+  const n = value === null || value === '' ? NaN : Number(value ?? fallback);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
 }
@@ -30,27 +36,27 @@ function clamp(n: number, lo: number, hi: number): number {
 function sanitize(input: Partial<MemoryPolicy>): MemoryPolicy {
   return {
     decay_half_life_days: clamp(
-      Number(input.decay_half_life_days ?? DEFAULT_POLICY.decay_half_life_days),
+      numberOr(input.decay_half_life_days, DEFAULT_POLICY.decay_half_life_days),
       7,
       365,
     ),
     min_effective_confidence: clamp(
-      Number(input.min_effective_confidence ?? DEFAULT_POLICY.min_effective_confidence),
+      numberOr(input.min_effective_confidence, DEFAULT_POLICY.min_effective_confidence),
       0,
       1,
     ),
     min_keep_confidence: clamp(
-      Number(input.min_keep_confidence ?? DEFAULT_POLICY.min_keep_confidence),
+      numberOr(input.min_keep_confidence, DEFAULT_POLICY.min_keep_confidence),
       0,
       1,
     ),
     low_confidence_prune_days: clamp(
-      Number(input.low_confidence_prune_days ?? DEFAULT_POLICY.low_confidence_prune_days),
+      numberOr(input.low_confidence_prune_days, DEFAULT_POLICY.low_confidence_prune_days),
       1,
       365,
     ),
     default_ttl_days: clamp(
-      Number(input.default_ttl_days ?? DEFAULT_POLICY.default_ttl_days),
+      numberOr(input.default_ttl_days, DEFAULT_POLICY.default_ttl_days),
       7,
       365,
     ),
@@ -111,7 +117,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = requireApiUser(request);
+  const auth = requireApiCapability(request, 'manage_system');
   if (auth) return auth;
   if (!allowPolicyWrite()) {
     return NextResponse.json(

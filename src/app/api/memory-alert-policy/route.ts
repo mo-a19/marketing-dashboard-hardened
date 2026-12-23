@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
-import { requireApiUser } from '@/lib/api-auth';
+import { requireApiCapability, requireApiUser } from '@/lib/api-auth';
 import { requireUser } from '@/lib/auth';
 import { allowPolicyWrite, getInstance, resolveOpenClawPaths } from '@/lib/instances';
 
@@ -23,30 +23,36 @@ const DEFAULT_POLICY: AlertPolicy = {
   alert_never_ratio_threshold: 0.7,
 };
 
+/** Text or null would become NaN and be saved as null. */
+function numberOr(value: unknown, fallback: number): number {
+  const n = value === null || value === '' ? NaN : Number(value ?? fallback);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
 }
 
 function sanitize(input: Partial<AlertPolicy>): AlertPolicy {
   return {
-    window_days: clamp(Number(input.window_days ?? DEFAULT_POLICY.window_days), 1, 90),
+    window_days: clamp(numberOr(input.window_days, DEFAULT_POLICY.window_days), 1, 90),
     alert_contradictions_threshold: clamp(
-      Number(input.alert_contradictions_threshold ?? DEFAULT_POLICY.alert_contradictions_threshold),
+      numberOr(input.alert_contradictions_threshold, DEFAULT_POLICY.alert_contradictions_threshold),
       1,
       100,
     ),
     alert_duplicates_threshold: clamp(
-      Number(input.alert_duplicates_threshold ?? DEFAULT_POLICY.alert_duplicates_threshold),
+      numberOr(input.alert_duplicates_threshold, DEFAULT_POLICY.alert_duplicates_threshold),
       1,
       100,
     ),
     alert_weak_agents_threshold: clamp(
-      Number(input.alert_weak_agents_threshold ?? DEFAULT_POLICY.alert_weak_agents_threshold),
+      numberOr(input.alert_weak_agents_threshold, DEFAULT_POLICY.alert_weak_agents_threshold),
       1,
       100,
     ),
     alert_never_ratio_threshold: clamp(
-      Number(input.alert_never_ratio_threshold ?? DEFAULT_POLICY.alert_never_ratio_threshold),
+      numberOr(input.alert_never_ratio_threshold, DEFAULT_POLICY.alert_never_ratio_threshold),
       0,
       1,
     ),
@@ -106,7 +112,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = requireApiUser(request);
+  const auth = requireApiCapability(request, 'manage_system');
   if (auth) return auth;
   if (!allowPolicyWrite()) {
     return NextResponse.json(

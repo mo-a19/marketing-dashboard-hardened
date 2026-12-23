@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getUserFromRequest } from '@/lib/auth';
+import { requireApiEditor } from '@/lib/api-auth';
 import { getDb } from '@/lib/db';
 import { getHermesStateDir } from '@/lib/hermes-state';
 
@@ -9,6 +10,8 @@ const STATE_DIR = getHermesStateDir();
 const FLAG_PATH = path.join(STATE_DIR, 'sending-paused.flag');
 
 export async function POST(req: NextRequest) {
+  const auth = requireApiEditor(req);
+  if (auth) return auth;
   try {
     const user = getUserFromRequest(req);
     if (!user) {
@@ -23,7 +26,7 @@ export async function POST(req: NextRequest) {
     fs.mkdirSync(STATE_DIR, { recursive: true });
 
     if (body.paused) {
-      const reason = (body.reason || 'Paused').trim();
+      const reason = String(body.reason || 'Paused').replace(/\s+/g, ' ').trim().slice(0, 500);
       const stamp = new Date().toISOString();
       fs.writeFileSync(FLAG_PATH, `${reason}\n${stamp}\n${user.username}`);
     } else {
@@ -35,7 +38,7 @@ export async function POST(req: NextRequest) {
     const db = getDb();
     const ts = new Date().toISOString();
     const action = body.paused ? 'outreach_paused' : 'outreach_resumed';
-    const detail = body.paused ? (body.reason || 'Outreach paused') : 'Outreach resumed';
+    const detail = body.paused ? String(body.reason || 'Outreach paused').slice(0, 500) : 'Outreach resumed';
     db.prepare('INSERT INTO activity_log (ts, action, detail, result) VALUES (?, ?, ?, ?)')
       .run(ts, action, detail, 'ok');
 

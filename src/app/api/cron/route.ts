@@ -3,9 +3,10 @@ import { getDb } from '@/lib/db';
 import { promises as fs } from 'node:fs';
 import fsSync from 'node:fs';
 import path from 'node:path';
-import { requireApiEditor, requireApiUser } from '@/lib/api-auth';
+import { requireApiCapability, requireApiUser } from '@/lib/api-auth';
 import { requireUser } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
+import { roleHasCapability, type Role } from '@/lib/rbac';
 import { allowCronWrite, getInstance, resolveOpenClawPaths } from '@/lib/instances';
 import {
   normalizeJobId,
@@ -127,9 +128,9 @@ export async function GET(request: Request) {
       }),
     );
 
-    const isEditor = actor.role === 'admin' || actor.role === 'editor';
-    const canWrite = allowCronWrite() && isEditor;
-    return NextResponse.json({ instance: instance.id, jobs: enriched, can_write: canWrite, can_templates_write: isEditor });
+    const canManage = roleHasCapability(actor.role as Role, 'manage_system');
+    const canWrite = allowCronWrite() && canManage;
+    return NextResponse.json({ instance: instance.id, jobs: enriched, can_write: canWrite, can_templates_write: canManage });
   } catch (error) {
     console.error('GET /api/cron error:', error);
     return NextResponse.json({ error: 'Failed to read cron status' }, { status: 500 });
@@ -141,7 +142,7 @@ export async function GET(request: Request) {
  * Body: { id: string, action: "toggle" | "trigger" }
  */
 export async function PUT(request: Request) {
-  const auth = requireApiEditor(request);
+  const auth = requireApiCapability(request, 'manage_system');
   if (auth) return auth;
   if (!allowCronWrite()) {
     return NextResponse.json({ error: 'Cron writes are disabled (set HERMES_ALLOW_CRON_WRITE=true)' }, { status: 403 });

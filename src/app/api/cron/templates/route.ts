@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireApiEditor, requireApiUser } from '@/lib/api-auth';
+import { requireApiCapability, requireApiUser } from '@/lib/api-auth';
 import { requireUser } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
 import {
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = requireApiEditor(req as unknown as Request);
+  const auth = requireApiCapability(req as unknown as Request, 'manage_system');
   if (auth) return auth;
   const actor = requireUser(req as unknown as Request);
 
@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const auth = requireApiEditor(req as unknown as Request);
+  const auth = requireApiCapability(req as unknown as Request, 'manage_system');
   if (auth) return auth;
   const actor = requireUser(req as unknown as Request);
 
@@ -83,7 +83,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const auth = requireApiEditor(req as unknown as Request);
+  const auth = requireApiCapability(req as unknown as Request, 'manage_system');
   if (auth) return auth;
   const actor = requireUser(req as unknown as Request);
 
