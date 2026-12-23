@@ -1,78 +1,62 @@
-<p align="center">
-  <img src="public/readme/marketing-dashboard-hero.jpeg" alt="Marketing Dashboard connects CRM, outreach, content, analytics, approvals, and automations" width="960">
-</p>
+# Marketing Dashboard – Hardened
 
-<p align="center">
-  <strong>A local-first marketing operations control center for teams running human and agent workflows.</strong>
-</p>
+A self-hosted dashboard for a marketing team: leads (CRM), email outreach, content planning, approvals, numbers and scheduled jobs in one place. This version fixes problems with permissions, private files, email opt-outs and wrong numbers, and adds tests that prove each fix.
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6B5CFF.svg" alt="MIT license"></a>
-  <a href="https://github.com/builderz-labs/marketing-dashboard/actions/workflows/ci.yml"><img src="https://github.com/builderz-labs/marketing-dashboard/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://nextjs.org/"><img src="https://img.shields.io/badge/Next.js-16-17191F.svg" alt="Next.js 16"></a>
-  <a href="https://github.com/builderz-labs/marketing-dashboard"><img src="https://img.shields.io/github/stars/builderz-labs/marketing-dashboard" alt="GitHub stars"></a>
-</p>
+**Next.js 16 · React 19 · TypeScript · Tailwind CSS 4 · SQLite · Playwright**
 
----
+![Approvals page refusing an email with a clear reason](docs/approvals.png)
 
-Marketing Dashboard brings CRM, outreach, content planning, analytics, approvals, automation schedules, and agent activity into one self-hosted interface. It runs on Next.js and SQLite, works without required hosted infrastructure, and can connect to OpenClaw and external marketing services when you choose.
+## What I fixed
 
-> **Project status:** alpha. The working surface is broad, but APIs, schemas, and configuration may change between releases.
+**Access**
+- Roles are now enforced on the server. Syncing, memory rules and scheduled jobs are for admins only, and a read-only user can no longer pause or resume outreach.
+- Hidden and secret files in agent folders cannot be opened by typing their path, and links cannot lead out of a folder.
+- New Google accounts wait for an admin's approval when no allowed list is set.
+- Password guessing is slowed down, and a strange request no longer crashes the login.
+- A new password or a denied account ends the old sessions at once, and the last admin cannot be removed.
+- The host lock only accepts real Tailscale addresses, and the app sends standard security headers.
 
-## What it controls
+**Outreach and data**
+- An email cannot be approved for a person who opted out, is paused or is not approved yet. All three approval paths share one rule.
+- An approval from the Automations page is now saved to the state file, so the next sync does not undo it.
+- A lead without a score can be saved, fields can be cleared, and wrong values are refused instead of being silently replaced.
+- Weekly numbers around New Year are counted in the right week.
 
-| Area | Current surface |
-|---|---|
-| CRM | Leads, sources, pipeline stages, lead quality, and record details |
-| Outreach | Sequences, suppression, pausing, audits, and engagement |
-| Content | Calendar, content items, performance, and approval queues |
-| Analytics | KPI views plus optional Plausible, GA4, X, and LinkedIn connectors |
-| Agents | OpenClaw instance discovery, squads, workspaces, sessions, and communications |
-| Automations | Cron jobs, templates, approvals, activity, and deployment status |
+**Screens and setup**
+- When the server says no, the page shows the reason. Before, it said "approved" anyway.
+- The CRM pipeline chart shows its bars, the search icon no longer covers the text, and the limits for late leads work.
+- `pnpm build` works on Windows as well.
+- Packages are updated: `pnpm audit` reports no known problems.
 
-The dashboard is operator-led. Approval, pause, writeback, and host-access controls remain visible instead of being hidden behind autonomous execution.
+The tests for these fixes are in [`src/lib/hardening.test.ts`](src/lib/hardening.test.ts).
 
-![Signals move through qualification, planning, approval, execution, and measurement](public/readme/marketing-operations-loop.jpeg)
+![CRM page with pipeline, tasks and leads](docs/crm.png)
 
-## Quick start
+## Run it
 
-### Requirements
-
-- Node.js 20
-- pnpm 10
-- A local machine or private host that can persist SQLite state
-
-### Run locally
+You need Node.js 20.11 or newer and pnpm 10.
 
 ```bash
-git clone https://github.com/builderz-labs/marketing-dashboard.git
-cd marketing-dashboard
-corepack enable
 pnpm install --frozen-lockfile
 pnpm env:bootstrap
 pnpm dev
 ```
 
-Open `http://localhost:3000`.
+Before the first start, open `.env.local` and change `AUTH_USER`, `AUTH_PASS` and `API_KEY`. Then open `http://localhost:3000`.
 
-The first login is seeded from `AUTH_USER` and `AUTH_PASS` when the users table is empty. Change the example credentials in `.env.local` before starting the application.
+To look around with example data, run `pnpm exec tsx scripts/seed.ts`.
 
-## Local-first architecture
+## Checks
 
-The application, authentication, and SQLite state run locally. Provider connectors are optional and receive credentials from server-side environment variables.
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm test:e2e
+```
 
-![Marketing Dashboard keeps application state local and treats external services as optional connectors](public/readme/local-first-architecture.jpeg)
-
-| Layer | Implementation |
-|---|---|
-| Application | Next.js 16 App Router, React 19, TypeScript |
-| Interface | Tailwind CSS 4, Recharts, Zustand |
-| State | SQLite through `better-sqlite3` |
-| Authentication | Session cookie, API key, optional Google OAuth |
-| Agent connection | OpenClaw CLI and filesystem discovery |
-| Deployment | Local process, standalone build, or private HTTPS host |
-
-Environment variables retain the `HERMES_*` prefix for backward compatibility with existing deployments. The public project name is Marketing Dashboard.
+GitHub runs all of these on every push, plus a check for known package problems.
 
 ## Configuration
 
@@ -97,98 +81,16 @@ Copy [`.env.example`](.env.example) to `.env.local` through `pnpm env:bootstrap`
 | `HERMES_ALLOW_POLICY_WRITE` | `false` | Allow policy file changes |
 | `HERMES_ALLOW_CRON_WRITE` | `false` | Allow cron file changes |
 | `HERMES_ALLOW_WORKSPACE_WRITE` | `false` | Allow agent workspace changes |
+| `CRM_SLA_NEW_DAYS` / `CRM_SLA_STALE_DAYS` | `3` / `7` | Days before a lead is marked late |
 
 Multi-instance discovery uses `HERMES_OPENCLAW_INSTANCES`, a JSON array documented in [`.env.example`](.env.example).
 
-### Optional integrations
+## Not tested
 
-- Google OAuth
-- Plausible and Google Analytics 4
-- Gmail and Mailchimp
-- Sanity
-- Helius
-- X and LinkedIn
-- 1Password runtime environment overlays
-- Ollama model-health checks
-
-Every integration is optional. Keep unused credentials unset.
-
-## Deployment safety
-
-Start with a local read-only posture, verify each boundary, and enable writeback only for operations you intend to expose.
-
-![Safe deployment progresses from changed credentials to private hosting, HTTPS, and opt-in writeback](public/readme/deployment-safety-path.jpeg)
-
-- Replace `AUTH_USER`, `AUTH_PASS`, and `API_KEY`.
-- Keep `HERMES_HOST_LOCK=local` unless you have an explicit host allowlist.
-- Use HTTPS and `AUTH_COOKIE_SECURE=true` outside local development.
-- Load production secrets from a secret manager or runtime environment.
-- Leave all `HERMES_ALLOW_*_WRITE` variables disabled until their write paths are required and reviewed.
-- Return to read-only mode by disabling the writeback flags.
-
-See [SECURITY.md](SECURITY.md) for private vulnerability reporting and supported-version policy.
-
-## Screenshots
-
-### Mission-control overview
-
-![Marketing Dashboard overview](public/hermes-dashboard-mission-control.png)
-
-### CRM and operating surfaces
-
-![Marketing Dashboard CRM](public/hermes-dashboard-overview.png)
-
-The screenshot filenames retain their original names for compatibility with existing links.
-
-## Development
-
-```bash
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm test:e2e
-bash ./scripts/template-audit.sh
-```
-
-The CI workflow runs the template audit, lint, typecheck, unit tests, production build, and Playwright tests.
-
-## Standalone deployment
-
-```bash
-pnpm build:standalone
-pnpm start
-```
-
-Operational examples for systemd and 1Password live under [`ops/`](ops/).
-
-## Template export
-
-Before sharing or publishing a derived template:
-
-```bash
-bash ./scripts/template-audit.sh
-bash ./scripts/template-export.sh ./export
-```
-
-The export excludes environment files, databases, build output, dependency directories, test artifacts, and runtime state.
-
-## Repository policy
-
-- [CONTRIBUTING.md](CONTRIBUTING.md) describes development and PR evidence.
-- [SECURITY.md](SECURITY.md) defines private reporting.
-- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) covers community participation.
-- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) records dependency notices.
-- [CHANGELOG.md](CHANGELOG.md) tracks project changes.
-
-Use [GitHub Issues](https://github.com/builderz-labs/marketing-dashboard/issues) for reproducible bugs and scoped feature requests. Security reports must not be filed publicly.
-
-## Built by Builderz
-
-[Builderz](https://builderz.dev) is a Solana and AI engineering studio. This repository is public software from the [Builderz Labs](https://github.com/builderz-labs) organization.
-
-Maintained by [Nyk](https://nyk.dev). [Sponsor ongoing open-source maintenance](https://github.com/sponsors/0xNyk) or follow [@nykdotdev](https://x.com/nykdotdev).
+- Real Google sign-in, and the outside services (Plausible, Google Analytics, Gmail, Mailchimp, X, LinkedIn, Telegram). They need private accounts.
+- A real OpenClaw agent. Its files are imitated in the tests.
+- The limit on login attempts is kept in memory, so it starts again when the server restarts and is not shared between several servers.
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+[MIT](LICENSE). Based on [Marketing Dashboard](https://github.com/builderz-labs/marketing-dashboard).

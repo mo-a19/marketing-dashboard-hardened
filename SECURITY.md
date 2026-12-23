@@ -8,7 +8,7 @@ Security fixes target the current `main` branch. Older commits and derived deplo
 
 Do not open a public issue for an unpatched vulnerability.
 
-Use [GitHub private vulnerability reporting](https://github.com/builderz-labs/marketing-dashboard/security/advisories/new). If GitHub is unavailable, email `nyk@builderz.dev` with the subject `Marketing Dashboard security report`.
+Use the **Report a vulnerability** button on this repository's Security tab, if it is on. If the problem is also in the original project, report it there through [its private form](https://github.com/builderz-labs/marketing-dashboard/security/advisories/new).
 
 Include the affected route or component, reproduction conditions, likely impact, and any suggested mitigation. Remove credentials, personal data, private hostnames, and unrelated local paths from logs or screenshots.
 
