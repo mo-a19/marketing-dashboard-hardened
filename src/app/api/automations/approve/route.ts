@@ -3,44 +3,42 @@ import { getDb } from "@/lib/db";
 import { requireApiEditor } from "@/lib/api-auth";
 import { requireUser } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
+import { checkSequenceChange } from "@/lib/outreach-guard";
+import { writebackContentStatus, writebackSequenceStatus } from "@/lib/writeback";
 
 export const dynamic = "force-dynamic";
-
-const LEAD_APPROVED_STATUS = "approved";
 
 export async function POST(req: NextRequest) {
   const auth = requireApiEditor(req as Request);
   if (auth) return auth;
   const actor = requireUser(req as Request);
-  const body = await req.json();
-  const { id, type, action } = body as {
-    id: string;
-    type: "content" | "email";
-    action: "approve" | "reject";
-  };
+  const body = await req.json().catch(() => null);
+  const { id, type, action } = (body ?? {}) as { id?: unknown; type?: unknown; action?: unknown };
 
-  if (!id || !type || !action) {
-    return NextResponse.json({ error: "Missing id, type, or action" }, { status: 400 });
+  if (typeof id !== "string" || !id || (type !== "content" && type !== "email") || (action !== "approve" && action !== "reject")) {
+    return NextResponse.json({ error: "Missing or invalid id, type, or action" }, { status: 400 });
   }
 
   const db = getDb();
+  let changes = 0;
 
   if (type === "content") {
     const newStatus = action === "approve" ? "ready" : "rejected";
-    db.prepare("UPDATE content_posts SET status = ? WHERE id = ? AND status = ?")
-      .run(newStatus, id, "pending_approval");
-  } else if (type === "email") {
+    changes = db.prepare("UPDATE content_posts SET status = ? WHERE id = ? AND status = ?")
+      .run(newStatus, id, "pending_approval").changes;
+    if (changes) writebackContentStatus(id, newStatus);
+  } else {
     const newStatus = action === "approve" ? "approved" : "cancelled";
+    const refusal = checkSequenceChange(id, newStatus);
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
 
-    if (action === "approve") {
-      const lead = db.prepare("SELECT l.status as lead_status FROM sequences s LEFT JOIN leads l ON l.id = s.lead_id WHERE s.id = ?").get(id) as { lead_status: string | null } | undefined;
-      if (!lead || lead.lead_status !== LEAD_APPROVED_STATUS) {
-        return NextResponse.json({ error: "Lead must be approved before email sequence approval" }, { status: 409 });
-      }
-    }
+    changes = db.prepare("UPDATE sequences SET status = ? WHERE id = ? AND status = ?")
+      .run(newStatus, id, "pending_approval").changes;
+    if (changes) writebackSequenceStatus(id, newStatus);
+  }
 
-    db.prepare("UPDATE sequences SET status = ? WHERE id = ? AND status = ?")
-      .run(newStatus, id, "pending_approval");
+  if (!changes) {
+    return NextResponse.json({ error: "This item is not waiting for approval" }, { status: 409 });
   }
 
   db.prepare("INSERT INTO activity_log (ts, action, detail, result) VALUES (datetime('now'), ?, ?, ?)")

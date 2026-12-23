@@ -133,9 +133,10 @@ export function getContentPosts(filters?: {
   return db.prepare(sql).all(...params) as ContentPost[];
 }
 
-export function updateContentStatus(id: string, status: string): void {
+/** Returns false when there is no such post. */
+export function updateContentStatus(id: string, status: string): boolean {
   const db = getDb();
-  db.prepare('UPDATE content_posts SET status = ? WHERE id = ?').run(status, id);
+  return db.prepare('UPDATE content_posts SET status = ? WHERE id = ?').run(status, id).changes > 0;
 }
 
 // ─── Leads ─────────────────────────────────────────────
@@ -284,9 +285,7 @@ export function getWeeklyKPIs(weeks: number = 12, filters?: { excludeSeed?: bool
   // Group by ISO week
   const weekMap = new Map<string, DailyMetrics[]>();
   for (const m of metrics) {
-    const d = new Date(m.date);
-    const week = getISOWeek(d);
-    const key = `${d.getFullYear()}-W${String(week).padStart(2, '0')}`;
+    const key = isoWeekKey(m.date);
     if (!weekMap.has(key)) weekMap.set(key, []);
     weekMap.get(key)!.push(m);
   }
@@ -311,12 +310,16 @@ export function getWeeklyKPIs(weeks: number = 12, filters?: { excludeSeed?: bool
   }).slice(0, weeks);
 }
 
-function getISOWeek(date: Date): number {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const dayNum = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  return Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+/**
+ * "2025-12-29" belongs to 2026-W01: the year of an ISO week is the year of its Thursday.
+ * Works in UTC, so the server's time zone does not move a day into another week.
+ */
+export function isoWeekKey(date: string): string {
+  const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const year = d.getUTCFullYear();
+  const week = Math.ceil(((d.getTime() - Date.UTC(year, 0, 1)) / 86400000 + 1) / 7);
+  return `${year}-W${String(week).padStart(2, '0')}`;
 }
 
 // ─── Activity Log ──────────────────────────────────────

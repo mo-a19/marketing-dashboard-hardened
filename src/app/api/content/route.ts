@@ -5,6 +5,8 @@ import { requireApiEditor, requireApiUser } from '@/lib/api-auth';
 import { requireUser } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
 
+const CONTENT_STATUSES = new Set(['draft', 'pending_approval', 'needs_review', 'ready', 'scheduled', 'published', 'rejected']);
+
 export async function GET(req: NextRequest) {
   const auth = requireApiUser(req as Request);
   if (auth) return auth;
@@ -28,7 +30,12 @@ export async function PATCH(req: NextRequest) {
   if (!id || !status) {
     return NextResponse.json({ error: 'id and status required' }, { status: 400 });
   }
-  updateContentStatus(id, status);
+  if (typeof status !== 'string' || !CONTENT_STATUSES.has(status)) {
+    return NextResponse.json({ error: 'Invalid content status' }, { status: 400 });
+  }
+  if (!updateContentStatus(id, status)) {
+    return NextResponse.json({ error: 'Content not found' }, { status: 404 });
+  }
   writebackContentStatus(id, status);
   logAudit({
     actor,

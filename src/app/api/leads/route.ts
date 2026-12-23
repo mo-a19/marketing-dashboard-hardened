@@ -11,76 +11,17 @@ import {
 import { requireApiEditor, requireApiUser } from '@/lib/api-auth';
 import { requireUser } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
-
-const ALLOWED_LEAD_STATUSES = new Set([
-  'new',
-  'validated',
-  'approved',
-  'contacted',
-  'replied',
-  'interested',
-  'booked',
-  'qualified',
-  'rejected',
-  'disqualified',
-]);
-const ALLOWED_LEAD_TIERS = new Set(['A', 'B', 'C']);
+import {
+  asNullableInt,
+  asNullableIsoDate,
+  asNullableString,
+  asNullableTier,
+  asStatus,
+  validateEmail,
+} from '@/lib/lead-fields';
 
 function asOptionalString(value: unknown, maxLen: number): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const v = value.trim();
-  if (!v) return undefined;
-  return v.length > maxLen ? v.slice(0, maxLen) : v;
-}
-
-function asNullableString(value: unknown, maxLen: number): string | null | undefined {
-  if (value === null) return null;
-  return asOptionalString(value, maxLen);
-}
-
-function asOptionalInt(value: unknown, opts: { min: number; max: number }): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
-  const n = Math.trunc(value);
-  if (n < opts.min || n > opts.max) return undefined;
-  return n;
-}
-
-function asNullableIsoDate(value: unknown): string | null | undefined {
-  if (value === null) return null;
-  if (typeof value !== 'string') return undefined;
-  const v = value.trim();
-  if (!v) return undefined;
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return undefined;
-  return d.toISOString();
-}
-
-function asNullableTier(value: unknown): string | null | undefined {
-  if (value === null) return null;
-  if (typeof value !== 'string') return undefined;
-  const v = value.trim().toUpperCase();
-  if (!v) return undefined;
-  if (!ALLOWED_LEAD_TIERS.has(v)) return undefined;
-  return v;
-}
-
-function asStatus(value: unknown): string | undefined {
-  if (value === null) return undefined;
-  if (typeof value !== 'string') return undefined;
-  const v = value.trim();
-  if (!v) return undefined;
-  if (!ALLOWED_LEAD_STATUSES.has(v)) return undefined;
-  return v;
-}
-
-function validateEmail(value: unknown): string | null | undefined {
-  if (value === null) return null;
-  if (typeof value !== 'string') return undefined;
-  const v = value.trim();
-  if (!v) return undefined;
-  if (v.length > 254) return undefined;
-  if (!v.includes('@') || v.startsWith('@') || v.endsWith('@')) return undefined;
-  return v;
+  return asNullableString(value, maxLen) ?? undefined;
 }
 
 function makeLeadId(): string {
@@ -115,7 +56,7 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json();
 
-  const status = asStatus(body?.status) ?? 'new';
+  const status = body?.status === undefined ? 'new' : asStatus(body.status);
   if (!status) {
     return NextResponse.json({ error: 'Invalid lead status' }, { status: 400 });
   }
@@ -124,8 +65,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid lead tier' }, { status: 400 });
   }
 
-  const createdAt = asNullableIsoDate(body?.created_at) ?? new Date().toISOString();
-  if (body?.created_at !== undefined && createdAt === undefined) {
+  const createdAt = body?.created_at == null ? new Date().toISOString() : asNullableIsoDate(body.created_at);
+  if (!createdAt) {
     return NextResponse.json({ error: 'Invalid created_at' }, { status: 400 });
   }
 
@@ -134,7 +75,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid next_action_at' }, { status: 400 });
   }
 
-  const score = asOptionalInt(body?.score, { min: 0, max: 100 });
+  const score = asNullableInt(body?.score, { min: 0, max: 100 });
   if (body?.score !== undefined && score === undefined) {
     return NextResponse.json({ error: 'Invalid score' }, { status: 400 });
   }
@@ -233,7 +174,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid lead tier' }, { status: 400 });
   }
 
-  const score = asOptionalInt(body?.score, { min: 0, max: 100 });
+  const score = asNullableInt(body?.score, { min: 0, max: 100 });
   if (body?.score !== undefined && score === undefined) {
     return NextResponse.json({ error: 'Invalid score' }, { status: 400 });
   }

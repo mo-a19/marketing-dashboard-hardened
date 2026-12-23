@@ -6,22 +6,10 @@ import type { Lead, Sequence, FunnelStep } from '@/types';
 import { requireApiEditor, requireApiUser } from '@/lib/api-auth';
 import { requireUser } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
+import { asNullableIsoDate, asNullableString, asNullableTier, asStatus } from '@/lib/lead-fields';
+import { checkSequenceChange } from '@/lib/outreach-guard';
 
 export const dynamic = "force-dynamic";
-
-const LEAD_APPROVED_STATUS = "approved";
-const ALLOWED_LEAD_STATUSES = new Set([
-  "new",
-  "validated",
-  "approved",
-  "contacted",
-  "replied",
-  "interested",
-  "booked",
-  "qualified",
-  "rejected",
-  "disqualified",
-]);
 
 export async function GET(request: Request) {
   const auth = requireApiUser(request as Request);
@@ -202,14 +190,8 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: "Invalid sequence status" }, { status: 400 });
       }
 
-      if (nextStatus === "approved" || nextStatus === "queued") {
-        const lead = db.prepare(
-          "SELECT l.status as lead_status FROM sequences s LEFT JOIN leads l ON l.id = s.lead_id WHERE s.id = ?"
-        ).get(id) as { lead_status: string | null } | undefined;
-        if (!lead || lead.lead_status !== LEAD_APPROVED_STATUS) {
-          return NextResponse.json({ error: "Lead must be approved before outreach can be queued or approved" }, { status: 409 });
-        }
-      }
+      const refusal = checkSequenceChange(id, nextStatus);
+      if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
 
       db.prepare("UPDATE sequences SET status = ? WHERE id = ?").run(nextStatus, id);
       writebackSequenceStatus(id, nextStatus);
@@ -228,21 +210,26 @@ export async function PATCH(request: Request) {
     const params: unknown[] = [];
     const before = db.prepare('SELECT status, tier, notes, pause_outreach, next_action_at FROM leads WHERE id = ?').get(id) as Lead | undefined;
 
+    if (!before) {
+      return NextResponse.json({ error: 'Lead not found' }, { status: 404 });
+    }
+
+    const clean: Record<string, (value: unknown) => unknown> = {
+      status: asStatus,
+      tier: asNullableTier,
+      notes: (value) => asNullableString(value, 20_000),
+      pause_outreach: (value) => (value ? 1 : 0),
+      next_action_at: asNullableIsoDate,
+    };
     for (const key of allowed) {
-      if (updates[key] !== undefined) {
-        if (key === "status") {
-          if (typeof updates[key] !== "string" || !ALLOWED_LEAD_STATUSES.has(updates[key] as string)) {
-            return NextResponse.json({ error: "Invalid lead status" }, { status: 400 });
-          }
-        }
-        if (key === "pause_outreach") {
-          cols.push(`${key} = ?`);
-          params.push(updates[key] ? 1 : 0);
-        } else {
-          cols.push(`${key} = ?`);
-          params.push(updates[key]);
-        }
+      if (updates[key] === undefined) continue;
+      const value = clean[key](updates[key]);
+      if (value === undefined) {
+        return NextResponse.json({ error: `Invalid ${key}` }, { status: 400 });
       }
+      updates[key] = value;
+      cols.push(`${key} = ?`);
+      params.push(value);
     }
 
     if (cols.length === 0) {
